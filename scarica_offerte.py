@@ -1,11 +1,9 @@
 from playwright.sync_api import sync_playwright
 from pathlib import Path
-from datetime import date
-import re
 
 URL_PAGINA = "https://www.ilportaleofferte.it/portaleOfferte/it/open-data.page"
 
-Path("offerte").mkdir(exist_ok=True)
+richieste = []
 
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
@@ -14,46 +12,39 @@ with sync_playwright() as p:
         locale="it-IT",
     )
     page = context.new_page()
+
+    # Registra tutte le richieste fatte dalla pagina
+    page.on("request", lambda req: richieste.append(req.url))
+    page.on("response", lambda res: print("RESPONSE:", res.status, res.url))
+
     print("Apro pagina ARERA...")
     page.goto(URL_PAGINA, wait_until="networkidle", timeout=90000)
-    page.wait_for_timeout(3000)
+    page.wait_for_timeout(5000)
 
-    links = page.eval_on_selector_all(
-        "a[href]",
-        "els => els.map(e => e.getAttribute('href'))"
-    )
-    print("Link trovati nella pagina:", len(links))
+    print("TITOLO:", page.title())
+    print("URL FINALE:", page.url)
+    print("LUNGHEZZA HTML:", len(page.content()))
 
-    trovati = []
-    for href in links:
-        if href and (".csv" in href.lower() or ".xml" in href.lower()):
-            if href.startswith("http"):
-                trovati.append(href)
-            else:
-                trovati.append("https://www.ilportaleofferte.it" + href)
+    # Tutti i link
+    links = page.eval_on_selector_all("a[href]", "els => els.map(e => e.getAttribute('href'))")
+    print("LINK:", links)
 
-    print("File da scaricare:", trovati)
+    # Tutti i pulsanti
+    bottoni = page.eval_on_selector_all("button", "els => els.map(e => e.innerText)")
+    print("BOTTONI:", bottoni)
 
-    # Scarica usando gli stessi cookie del browser
-    for url in trovati:
-        nome = url.split("/")[-1].split("?")[0]
-        if not nome:
-            continue
-        try:
-            resp = context.request.get(url, timeout=120000)
-            print(url, "->", resp.status)
-            if resp.status == 200 and len(resp.body()) > 1000:
-                data = resp.body()
-                Path("offerte", nome).write_bytes(data)
-                print("Salvato:", nome)
-                if "PLACET" in nome.upper():
-                    Path("offerte", "placet-ultimo.csv").write_bytes(data)
-                if "LIBERO" in nome.upper() or "MLIBERO" in nome.upper():
-                    Path("offerte", "mercato-libero-ultimo.csv").write_bytes(data)
-        except Exception as e:
-            print("Errore download", url, e)
+    # Tutti i form
+    forms = page.eval_on_selector_all("form", "els => els.map(e => e.getAttribute('action'))")
+    print("FORM ACTION:", forms)
+
+    # Tutti gli input
+    inputs = page.eval_on_selector_all("input", "els => els.map(e => e.outerHTML.slice(0,300))")
+    print("INPUT:", inputs)
+
+    print("TUTTE LE RICHIESTE:")
+    for url in richieste:
+        print("REQ:", url)
 
     browser.close()
 
-Path("offerte", "ultimo-aggiornamento.txt").write_text(f"Ultimo controllo: {date.today()}\n", encoding="utf-8")
-print("Fatto:", date.today())
+print("Fatto spia")
